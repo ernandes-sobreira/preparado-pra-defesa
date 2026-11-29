@@ -52,7 +52,22 @@ button:disabled{opacity:.45;cursor:default}
 .plano{border:2px solid var(--border);border-radius:20px;padding:22px;display:flex;flex-direction:column;position:relative}
 .plano.pe{border-color:#99f6e4;background:var(--c1s)}
 .plano.pc{border-color:#c4b5fd;background:linear-gradient(180deg,#faf5ff,#fff)}
+.plano.ph{border-color:#d1d5db;background:#f9fafb}
 .plano h3{margin:0;font-size:22px}
+.papel{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px;margin:0 0 12px 6px;background:#f3f4f6;color:#374151;border:1px solid var(--border)}
+.aval{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:3px 10px;color:#fff;margin-left:6px}
+.rep{background:#fdf2f8;border:1px solid #fbcfe8;border-radius:14px;padding:12px 14px;margin-top:10px}
+.rep b.t{color:#be185d;display:block;font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.parecer{width:100%;border-collapse:collapse;margin-top:8px;font-size:15px}
+.parecer td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+.voz{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.voz .rec{background:#dc2626;color:#fff;border:0}
+.vozm{font-size:14px;color:#374151;background:#f9fafb;border:1px solid var(--border);border-radius:12px;padding:8px 12px;margin-top:8px}
+.folha{border:2px solid #c4b5fd}
+.folha h3{margin:14px 0 4px;font-size:16px}
+.folha ul{margin:4px 0;padding-left:20px}
+.cert{border:3px double #7c3aed;border-radius:18px;padding:28px;text-align:center}
+.cert .nm{font-size:26px;font-weight:800;margin:10px 0}
 .preco{font-size:30px;font-weight:800;margin:4px 0 8px}
 .pe .preco{color:var(--c1)}.pc .preco{color:var(--c3)}
 .plano ul{margin:0 0 18px;padding-left:20px;flex:1}
@@ -125,7 +140,9 @@ label.ck{display:flex;gap:8px;align-items:center;margin-top:12px}
 .opt h3{margin:0 0 4px;font-size:18px}
 .notice{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:12px 14px;font-size:14px;margin-top:14px}
 @media(max-width:640px){.wrap{padding:14px 14px 80px}.card,.qcard{padding:18px}.hero{font-size:24px}.qq{font-size:20px}.step span{display:none}.step.on span{display:inline}.step{justify-content:center}}
-@media print{header.top,.noprint,.tipb{display:none}.card,.qc{border:0;padding:0}}
+@media print{header.top,.noprint,.tipb{display:none}.card,.qc{border:0;padding:0}
+body.pf #app > *:not(#folha),body.pcert #app > *:not(#certBox){display:none}
+body.pcert .cert{border:3px double #7c3aed;padding:40px;margin-top:60px}}
 </style>
 </head>
 <body>
@@ -540,10 +557,17 @@ function checar(tipo, txt){
 
 /* ============ CONFIGURACAO DA IA E DA VENDA ============ */
 const WORKER_URL = "https://preparado-pra-defesa.ernandes-sobreira.workers.dev/";
-const RODADA = 15, GRATIS_N = 2, DOC_MAX = 450000, DOC_E = 45000, PAG = 3000;
+const RODADA = 15, GRATIS_N = 5, DOC_MAX = 450000, DOC_E = 45000, PAG = 3000;
 function limite(){ return cur().plano==="completo" ? DOC_MAX : DOC_E; }
 function paginas(){ return cur().plano==="completo" ? 150 : 15; }
-const PRECO_E = "R$ 9,99", PRECO_C = "R$ 29,99", WHATS = "5565999323724";
+const PRECO_E = "R$ 97", PRECO_C = "R$ 147", WHATS = "5565999323724";
+/* sessao humana: ainda nao vendida, fica na tela so como lembrete */
+const PRECO_H = "R$ 300", TEMPO_H = "40 minutos";
+/* pressao da banca: muda a dificuldade das perguntas e o tom da correcao */
+const PRESSOES = [["amigavel","Amigável","Perguntas mais de base e correção encorajadora"],["padrao","Padrão","A mistura de uma banca comum"],["dura","Dura","Mais perguntas difíceis e correção exigente"]];
+/* banca brasileira no plano Completo */
+const PAPEIS = {presidente:"Presidente da banca", interno:"Examinador interno", externo:"Examinador externo"};
+const AVAL = {solido:["Sólido","#16a34a"], reforcar:["Reforçar","#d97706"], refazer:["Refazer","#dc2626"]};
 const COR = {perg:"#0d9488",local:"#059669",tempo:"#2563eb",leit:"#7c3aed",met:"#db2777",est:"#ea580c",fim:"#ca8a04"};
 const ETAPAS = [["plano","Plano"],["preparo","Preparar"],["responder","Responder"],["correcao","Correção"]];
 
@@ -638,7 +662,10 @@ const NIVEIS = [["t","TCC"],["e","Especialização"],["m","Mestrado"],["d","Dout
 const COTA = {t:{1:3,2:3,3:1}, e:{1:2,2:4,3:1}, m:{1:1,2:3,3:3}, d:{1:1,2:2,3:4}};
 const SUGESTAO = '<div class="notice" style="background:#f5f3ff;border-color:#ddd6fe"><b>As perguntas são sugestões de treino.</b> A sua banca pode não fazer estas perguntas, ou pode fazer as mesmas com outras palavras. Mesmo assim, treinar com elas deixa você mais preparado para responder com segurança ao que vier.</div>';
 function rodadaBanco(){
-  const a = cur(), nv = a.nivel || "t", p = banco(), cota = Object.assign({}, COTA[nv]);
+  const a = cur(), nv = a.nivel || "t", p = banco(), cota = Object.assign({}, COTA[nv]), pr = pressao();
+  /* amigavel troca uma dificil por uma de base; dura troca uma de base por uma dificil */
+  if(pr==="amigavel" && cota[3] > 0){ cota[3]--; cota[1]++; }
+  if(pr==="dura" && cota[1] > 0){ cota[1]--; cota[3]++; }
   /* 7 do banco com dica, respeitando a cota de dificuldade do nivel */
   let livres = p.filter(q=>!feita(q)); if(livres.length < 7) livres = p.slice();
   const sel = [], p1 = p.find(q=>q.id==="p1");
@@ -653,7 +680,10 @@ function rodadaBanco(){
   const nEst = Math.min(fo==="est" ? 8 : fo ? 1 : 4, est.length);
   const nEsp = Math.min(fo==="area" ? 8 : fo ? 1 : (nEst ? 2 : 4), esp.length);
   const gen = Object.values(GEN_MAP).filter(q=>ok(q) && !(q.so==="q" && a.fase==="defesa") && !(nv==="d" && q.n===1));
-  sel.push(...sorteia(gen, RODADA - sel.length - nEsp - nEst), ...sorteia(esp, nEsp), ...sorteia(est, nEst));
+  const nGen = RODADA - sel.length - nEsp - nEst;
+  let genP = pr==="dura" ? gen.filter(q=>q.n>1) : pr==="amigavel" ? gen.filter(q=>q.n<3) : gen;
+  if(genP.length < nGen) genP = gen;
+  sel.push(...sorteia(genP, nGen), ...sorteia(esp, nEsp), ...sorteia(est, nEst));
   sel.sort((x,y)=>(x.id==="p1"?-1:y.id==="p1"?1:x.n-y.n));
   a.rodada = {ids:sel.map(q=>q.id), pos:0, n:((a.rodada && a.rodada.n)||0)+1};
   limpaIA();
@@ -669,7 +699,7 @@ function focoHtml(){
     +'<div class="seg" style="flex-wrap:wrap"><button data-foco=""'+(at===""?' class="on"':'')+'>Mistura padrão</button>'
     + fs.map(f=>'<button data-foco="'+f[0]+'"'+(at===f[0]?' class="on"':'')+'>'+f[1]+(f[0]===sug?' 💡':'')+'</button>').join("")+'</div></div>';
 }
-function limpaIA(){ const a = cur(); a.ia = {}; delete a.iaGeral; delete a.riscos; delete a.pior; }
+function limpaIA(){ const a = cur(); a.ia = {}; a.iaRep = {}; a.rr = {}; delete a.iaGeral; delete a.riscos; delete a.pior; delete a.argumentos; }
 function rodQs(){ const r = cur().rodada; return r ? r.ids.map(qid).filter(Boolean) : []; }
 function fichaTexto(){
   const f = cur().ficha || {}, l = [];
@@ -712,13 +742,21 @@ function telaPlano(){
   +'<div class="planos">'
   +'<div class="plano pe"><h3>Essencial</h3><div class="preco">'+PRECO_E+'</div><ul>'
   +'<li>2 rodadas de 15 perguntas, ajustadas ao seu nível: TCC, especialização, mestrado ou doutorado</li><li>Envie até 15 páginas com resumo, objetivos, metodologia e resultados</li>'
-  +'<li>Correção da IA em cada resposta</li><li><b>Grátis:</b> correção de 2 respostas para experimentar</li></ul>'
+  +'<li>Escolha a pressão da banca: amigável, padrão ou dura</li><li>Correção da IA em cada resposta, com uma resposta modelo</li>'
+  +'<li>A banca insiste: uma réplica para cada resposta, que você pode responder e ver corrigida</li><li>Parecer por tema: sólido, reforçar ou refazer</li>'
+  +'<li>Responda falando, com tempo, ritmo e muletas da fala</li><li>Certificado de preparação com código de verificação</li>'
+  +'<li><b>Grátis:</b> correção de 5 respostas para experimentar</li></ul>'
   +'<button class="big b1" data-plano="essencial">Começar o Essencial</button></div>'
   +'<div class="plano pc"><span class="selo">Mais completo</span><h3>Completo</h3><div class="preco">'+PRECO_C+'</div><ul>'
-  +'<li>Envie o trabalho <b>inteiro</b>, até 150 páginas</li><li>A IA lê e monta 15 perguntas sobre o <b>seu</b> trabalho</li>'
-  +'<li>Correção de cada resposta com base no texto</li><li>Os 3 maiores riscos e a pergunta que mais pode te derrubar</li></ul>'
+  +'<li>Tudo do Essencial</li><li>Envie o trabalho <b>inteiro</b>, até 150 páginas</li><li>A IA lê e monta 15 perguntas sobre o <b>seu</b> trabalho</li>'
+  +'<li>Banca brasileira simulada: presidente, examinador interno e examinador externo</li>'
+  +'<li>Correção de cada resposta com base no texto</li><li>Os 3 maiores riscos e a pergunta que mais pode te derrubar</li>'
+  +'<li>Folha de revisão de uma página para a véspera da defesa</li><li>Relatório com artigos reais e checagem de formatação ABNT</li></ul>'
   +'<button class="big b3" data-plano="completo">Começar o Completo</button></div>'
-  +'</div><p class="fine">No Essencial você só paga se quiser a correção de todas as respostas.</p>'+SUGESTAO;
+  +'</div><p class="fine">No Essencial você só paga se quiser a correção de todas as respostas.</p>'
+  +'<div class="plano ph" style="margin-top:16px"><span class="selo" style="background:#6b7280">Em breve</span><h3>Conversa com o professor</h3><div class="preco" style="color:#374151">'+PRECO_H+' <span style="font-size:16px;font-weight:600;color:var(--muted)">· '+TEMPO_H+' online</span></div>'
+  +'<p class="sub" style="margin:0 0 10px">Análise geral do trabalho e das pendências que você realmente precisa saber falar na banca. Avaliação de lógica, método, análise dos dados e defesa oral.</p>'
+  +'<button class="big" disabled style="background:#9ca3af">Ainda não disponível</button></div>'+SUGESTAO;
 }
 function areaHtml(){
   const a = cur(), areas = Object.keys(ESP), subs = a.area && ESP[a.area] ? Object.keys(ESP[a.area]) : [];
@@ -734,7 +772,15 @@ function faseHtml(){
   const a = cur();
   return nivelHtml()+areaHtml()+'<label class="f">Para qual banca você está treinando?</label><div class="seg">'
     +'<button data-fase="qualificacao" class="'+(a.fase!=="defesa"?'on':'')+'">Qualificação (projeto)</button>'
-    +'<button data-fase="defesa" class="'+(a.fase==="defesa"?'on':'')+'">Defesa final</button></div>';
+    +'<button data-fase="defesa" class="'+(a.fase==="defesa"?'on':'')+'">Defesa final</button></div>'
+    + pressaoHtml();
+}
+function pressao(){ const p = cur().pressao; return PRESSOES.some(x=>x[0]===p) ? p : "padrao"; }
+function pressaoHtml(){
+  const p = pressao();
+  return '<label class="f">Pressão da banca <small>(você pode trocar a cada rodada)</small></label><div class="seg">'
+    + PRESSOES.map(([k,t,s])=>'<button data-pressao="'+k+'" class="'+(p===k?'on':'')+'" title="'+esc(s)+'">'+t+'</button>').join("")+'</div>'
+    + '<div class="meta">'+esc(PRESSOES.find(x=>x[0]===p)[2])+'.</div>';
 }
 function telaPreparoE(){
   const a = cur(), f = a.ficha || {}, temDoc = a.doc && a.doc.texto;
@@ -802,16 +848,76 @@ function telaResponder(){
   const a = cur(), r = a.rodada, q = qid(r.ids[r.pos]);
   if(!q){ return '<div class="card">Não encontrei esta pergunta. <button data-ir="preparo">Voltar</button></div>'; }
   const v = a.r[q.id]||"", al = q.chk ? checar(q.chk, v) : "", ult = r.pos === r.ids.length-1;
-  return '<div class="qcard"><span class="tema" style="background:'+(COR[q.b]||"#7c3aed")+'">'+esc(temaNome(q))+'</span>'
+  return '<div class="qcard"><span class="tema" style="background:'+(COR[q.b]||"#7c3aed")+'">'+esc(temaNome(q))+'</span>'+(q.papel?'<span class="papel">🎓 '+esc(PAPEIS[q.papel])+' pergunta</span>':'')
     +'<div class="qh"><p class="qq">'+esc(q.q)+'</p><button class="tipb" data-tip="'+q.id+'" title="Ver dica" aria-label="Ver dica">!</button></div>'
     +(q.rep?'<p class="meta" style="font-size:15px;margin-top:8px">↪ E a banca emenda: <i>'+esc(q.rep)+'</i></p>':'')
     +'<div class="tip" id="tip_'+q.id+'"></div>'
     +'<textarea data-q="'+q.id+'" placeholder="Responda como você falaria na banca">'+esc(v)+'</textarea>'
     +'<div class="alert'+(al?' on':'')+'" id="al_'+q.id+'">'+esc(al)+'</div>'
     +'<div class="meta" id="mt_'+q.id+'">'+meta(v)+'</div>'
+    + vozHtml(q.id)
     +'<div class="row nav"><button id="btnAnt">← '+(r.pos?'Anterior':'Voltar')+'</button><span style="flex:1"></span>'
     +'<button class="big '+(ult?'b4':'b3')+'" id="btnProx">'+(ult?'Terminei, ver correção':'Próxima →')+'</button></div></div>'
     +'<p class="calma">Uma pergunta por vez. Se travar, toque no ! para ver uma dica. Pode deixar em branco e seguir.</p>';
+}
+/* ============ RESPOSTA POR VOZ (reconhecimento do proprio navegador, sem custo) ============ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MULETAS = ["ne","tipo","tipo assim","entao","ai","dai","assim","basicamente","na verdade","enfim","hum","ahn","eh"];
+let voz = null;
+function vozHtml(id){
+  const m = (cur().fala||{})[id];
+  if(!SR) return '<div class="meta">Para responder falando, abra no Chrome (computador ou Android).</div>'+(m?falaHtml(m):'');
+  const on = voz && voz.id===id;
+  return '<div class="voz noprint"><button class="mini'+(on?' rec':'')+'" data-voz="'+id+'">'+(on?'⏹ Parar':'🎤 Responder falando')+'</button>'
+    +'<span class="meta" style="margin:0">'+(on?'Ouvindo. Fale como falaria na banca.':'Opcional. O que você falar vira texto aqui.')+'</span></div>'+(m && !on?falaHtml(m):'');
+}
+function falaHtml(m){
+  const mul = Object.entries(m.muletas||{}).sort((x,y)=>y[1]-x[1]);
+  const min = Math.floor(m.seg/60), sg = m.seg%60;
+  return '<div class="vozm"><b>Sua última fala</b> · Tempo: '+(min?min+' min ':'')+sg+' s · Ritmo: '+m.ppm+' palavras por minuto · '+m.palavras+' palavras'
+    +'<br>Possíveis muletas: '+(mul.length ? mul.map(([w,n])=>'<b>'+esc(MUL_TXT[w]||w)+'</b> '+n+'×').join(", ") : 'nenhuma encontrada')
+    +'<div class="meta">Algumas dessas palavras são normais numa frase. Elas viram muleta quando aparecem no começo das frases ou entre pausas. Compare entre uma tentativa e outra.</div></div>';
+}
+const MUL_TXT = {ne:"né", entao:"então", ai:"aí", dai:"daí", eh:"é...", "tipo assim":"tipo assim"};
+function contaMuletas(t){
+  let s = " "+norm(t)+" "; const r = {};
+  MULETAS.slice().sort((x,y)=>y.length-x.length).forEach(w=>{
+    const re = new RegExp(" "+w+"(?= )","g"), n = (s.match(re)||[]).length;
+    if(n){ r[w] = n; s = s.replace(re, " "); }
+  });
+  return r;
+}
+function iniciaVoz(id){
+  pararVoz(true);
+  const a = cur(), rec = new SR();
+  rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true;
+  const base = (a.r[id]||"").trim();
+  voz = {id, rec, ini:Date.now(), base, fala:"", ativo:true};
+  rec.onresult = e=>{
+    let fin = "", tmp = "";
+    for(let i=0;i<e.results.length;i++){ const x = e.results[i]; if(x.isFinal) fin += x[0].transcript+" "; else tmp += x[0].transcript; }
+    voz.atual = fin.trim(); const txt = [voz.base, (voz.fala+" "+voz.atual).trim(), tmp].filter(Boolean).join(" ").trim();
+    const el = document.querySelector('textarea[data-q="'+id+'"]'); if(el) el.value = txt;
+    a.r[id] = txt; const mt = $("mt_"+id); if(mt) mt.textContent = meta(txt);
+  };
+  /* o Chrome encerra sozinho depois de um silencio; se a pessoa nao parou, continua ouvindo */
+  rec.onend = ()=>{ if(voz && voz.rec===rec && voz.ativo){ voz.fala = (voz.fala+" "+(voz.atual||"")).trim(); voz.atual = ""; try{ rec.start(); }catch(e){ pararVoz(); } } };
+  rec.onerror = e=>{ if(e.error==="not-allowed" || e.error==="service-not-allowed"){ voz = null; aviso = {txt:"O navegador não deu acesso ao microfone. Libere o microfone para este site e tente de novo.", err:true}; render(); } };
+  try{ rec.start(); }catch(e){ voz = null; }
+  render();
+}
+function pararVoz(semRender){
+  if(!voz) return;
+  const v = voz; voz = null; v.ativo = false;
+  try{ v.rec.stop(); }catch(e){}
+  const dito = (v.fala+" "+(v.atual||"")).trim(), seg = Math.max(1, Math.round((Date.now()-v.ini)/1000));
+  const a = S.arg[S.atual];
+  if(a && dito){
+    const pal = dito.split(/\s+/).length;
+    a.fala = a.fala || {}; a.fala[v.id] = {seg, palavras:pal, ppm:Math.round(pal*60/seg), muletas:contaMuletas(dito)};
+    a.r[v.id] = [v.base, dito].filter(Boolean).join(" ").trim();
+  }
+  persist(); if(!semRender) render();
 }
 function fbHtml(id){
   const a = cur(), x = (a.ia||{})[id]; if(!x) return "";
@@ -822,8 +928,61 @@ function fbHtml(id){
   if(x.diga) h += '<div class="fb fbdi"><b>Você poderia dizer também</b>'+esc(x.diga)+'</div>';
   if(x.comece) h += '<div class="fb fbco"><b>Para começar a resposta</b>'+esc(x.comece)+'</div>';
   if(x.base !== (a.r[id]||"").trim()) h += '<div class="old">Você mudou a resposta depois desta correção.</div>';
+  if(x.replica){
+    const rr = (a.rr||{})[id]||"", y = (a.iaRep||{})[id];
+    h += '<div class="rep"><b class="t">A banca insiste</b><i>'+esc(x.replica)+'</i>'
+      +'<textarea data-rr="'+id+'" style="min-height:80px" placeholder="Responda à réplica como responderia na banca">'+esc(rr)+'</textarea>';
+    if(y) h += '<div class="fb fbdi"><b>Retorno sobre a réplica'+(AVAL[y.aval]?'<span class="aval" style="background:'+AVAL[y.aval][1]+'">'+AVAL[y.aval][0]+'</span>':'')+'</b>'+esc(y.retorno)+'</div>'
+      +(y.base !== rr.trim() ? '<div class="old">Você mudou a resposta depois deste retorno.</div>' : '');
+    h += '</div>';
+  }
   return h;
 }
+function avalHtml(id){ const x = (cur().ia||{})[id]; return x && AVAL[x.aval] ? '<span class="aval" style="background:'+AVAL[x.aval][1]+'">'+AVAL[x.aval][0]+'</span>' : ''; }
+/* parecer por tema: conta as avaliacoes que a IA deu a cada resposta, sem inventar nota */
+function parecer(){
+  const a = cur(), g = {};
+  rodQs().forEach(q=>{ const x = (a.ia||{})[q.id]; if(!x || !AVAL[x.aval]) return;
+    const t = (BLOCOS.find(k=>k.id===q.b)||{t:"Outros"}).t; (g[t] = g[t] || {solido:0,reforcar:0,refazer:0})[x.aval]++; });
+  return Object.entries(g).map(([t,c])=>{
+    const ordem = ["refazer","reforcar","solido"], max = Math.max(c.solido,c.reforcar,c.refazer);
+    return {tema:t, c, aval:ordem.find(k=>c[k]===max)};
+  });
+}
+function parecerHtml(){
+  const p = parecer(); if(!p.length) return "";
+  const tot = {solido:0,reforcar:0,refazer:0}; p.forEach(x=>{ for(const k in tot) tot[k] += x.c[k]; });
+  return '<h3>Parecer por tema</h3><p class="sub">'+tot.solido+(tot.solido===1?' resposta sólida, ':' respostas sólidas, ')+tot.reforcar+' para reforçar e '+tot.refazer+' para refazer. Quando há empate, vale a avaliação mais exigente.</p>'
+    +'<table class="parecer">'+p.map(x=>'<tr><td><b>'+esc(x.tema)+'</b></td><td><span class="aval" style="margin:0;background:'+AVAL[x.aval][1]+'">'+AVAL[x.aval][0]+'</span></td><td class="meta" style="margin:0">'
+      +['solido','reforcar','refazer'].filter(k=>x.c[k]).map(k=>x.c[k]+' '+AVAL[k][0].toLowerCase()).join(" · ")+'</td></tr>').join("")+'</table>';
+}
+function folhaHtml(){
+  const a = cur(); if(a.plano!=="completo" || !a.ia || !Object.keys(a.ia).length) return "";
+  const qs = rodQs().filter(q=>(a.ia||{})[q.id]), peso = {refazer:0, reforcar:1, solido:2, "":1};
+  const prov = qs.slice().sort((x,y)=>peso[a.ia[x.id].aval||""]-peso[a.ia[y.id].aval||""] || y.n-x.n).slice(0,6);
+  const fortes = a.argumentos && a.argumentos.length ? a.argumentos : qs.map(q=>a.ia[q.id].forte).filter(Boolean).slice(0,3);
+  let h = '<div class="card folha" id="folha"><h2>📄 Folha de revisão</h2><p class="sub">Uma página para ler na véspera da defesa. '+esc(a.titulo)+'</p>';
+  if(fortes.length) h += '<h3>Seus argumentos mais fortes</h3><ul>'+fortes.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
+  if(prov.length) h += '<h3>Perguntas para ensaiar e como começar</h3><ul>'+prov.map(q=>'<li><b>'+esc(q.q)+'</b>'+(a.ia[q.id].comece?'<br>'+esc(a.ia[q.id].comece):'')+'</li>').join("")+'</ul>';
+  if(a.riscos && a.riscos.length) h += '<h3>Pontos fracos para preparar</h3><ul>'+a.riscos.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
+  if(a.pior && a.pior.porque){ const pq = qid(a.pior.id); h += '<h3>A pergunta que mais pode te derrubar</h3><p style="margin:4px 0">'+(pq?'<b>'+esc(pq.q)+'</b><br>':'')+esc(a.pior.porque)+'</p>'; }
+  return h + '<div class="row noprint" style="margin-top:12px"><button class="mini" id="btnFolha">Imprimir só a folha</button></div></div>';
+}
+function certHtml(){
+  const a = cur(); if(!a.pago) return "";
+  const url = location.origin+location.pathname;
+  if(a.cert) return '<div class="card cert" id="certBox"><div class="sub">PreBanca · Certificado de preparação</div><div class="nm">'+esc(a.cert.nome)+'</div>'
+    +'<p>concluiu '+a.cert.rodadas+' rodada'+(a.cert.rodadas>1?'s':'')+' de treino para '+(a.cert.fase==="defesa"?'defesa final':'qualificação')+', nível '+esc(NOME_NIV[a.cert.nivel]||"não informado")+', com '+a.cert.respostas+' respostas corrigidas.</p>'
+    +'<p class="sub">Emitido em '+esc(a.cert.emitido.split("-").reverse().join("/"))+' · Código <b>'+esc(a.cert.id)+'</b><br>Confira em '+esc(url)+'?cert='+esc(a.cert.id)+'</p>'
+    +'<p class="meta">Este certificado registra o treino feito no PreBanca. Não é resultado acadêmico e não garante aprovação.</p>'
+    +'<div class="row noprint" style="justify-content:center"><button class="mini" id="btnCertPrint">Imprimir certificado</button></div></div>';
+  return '<div class="card noprint"><h2 style="font-size:18px">🎓 Certificado de preparação</h2><p class="sub">Registra o treino que o servidor contou no seu código. Tem um código que qualquer pessoa pode conferir.</p>'
+    +'<label class="f">Seu nome, como deve aparecer</label><input class="t" id="inNome" value="'+esc(a.nomeCert||"")+'" placeholder="Nome completo">'
+    +'<label class="ck"><input type="checkbox" id="ckNome"> Aceito que o meu nome fique guardado no servidor para a verificação do certificado.</label>'
+    +'<div class="row" style="margin-top:12px"><button class="big b3" id="btnCert"'+(certBusy?' disabled':'')+'>'+(certBusy?'Emitindo...':'Emitir certificado')+'</button></div>'+(certAviso?'<div class="msg err">'+esc(certAviso)+'</div>':'')+'</div>';
+}
+let certAviso = "", certBusy = false;
+const NOME_NIV = {t:"TCC", e:"especialização", m:"mestrado", d:"doutorado"};
 function telaCorrecao(){
   const a = cur(), qs = rodQs(), n = qs.filter(feita).length, tem = a.ia && Object.keys(a.ia).length;
   let h = SUGESTAO + '<div class="card tops4"><h2>Correção</h2>';
@@ -835,7 +994,7 @@ function telaCorrecao(){
       +'<button class="big b4" id="btnCorrigir">Corrigir todas</button></div>') + msgHtml();
   }else{
     h += '<p class="sub">Você respondeu '+n+' de '+qs.length+' perguntas.'+(a.doc&&a.doc.texto?' A IA vai comparar com o seu texto.':'')+'</p><div class="opts">'
-      +'<div class="opt"><h3>Grátis</h3><p class="sub">A IA corrige as 2 primeiras respostas.</p><button class="big b1" id="btnGratis">Corrigir 2 grátis</button></div>'
+      +'<div class="opt"><h3>Grátis</h3><p class="sub">A IA corrige as '+GRATIS_N+' primeiras respostas.</p><button class="big b1" id="btnGratis">Corrigir '+GRATIS_N+' grátis</button></div>'
       +'<div class="opt"><h3>Todas · '+PRECO_E+'</h3><p class="sub">O código vale 2 correções completas: esta rodada e mais uma.</p>'
       +'<div class="code"><input class="t" id="inCodigo" placeholder="PB-XXXX-XXXX-XXXX" value="'+esc(a.codigoE||"")+'" autocomplete="off"><button class="big b4" id="btnCorrigir">Corrigir</button></div>'
       +'<button class="link" id="btnCompra">Comprar código</button><div id="compraBox"></div></div></div>' + msgHtml();
@@ -846,22 +1005,30 @@ function telaCorrecao(){
     h += '<div class="card tops3 resumo"><h2>🧠 O que a IA viu no conjunto</h2>'+(a.iaGeral?'<p>'+esc(a.iaGeral)+'</p>':'');
     if(a.riscos && a.riscos.length) h += '<h3>Os 3 maiores riscos</h3><ol class="riscos">'+a.riscos.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ol>';
     if(a.pior && a.pior.porque){ const pq = qid(a.pior.id); h += '<div class="pior"><b>A pergunta que mais pode te derrubar</b><br>'+(pq?'<i>'+esc(pq.q)+'</i><br>':'')+esc(a.pior.porque)+'</div>'; }
-    h += '</div>';
+    h += parecerHtml() + '</div>';
   }
   h += '<div class="card tops5"><h2 style="font-size:18px">Suas respostas</h2><p class="sub">Agora você vê o nível de cada pergunta. Pode ajustar as respostas aqui.</p>';
   qs.forEach((q,i)=>{
     const v = a.r[q.id]||"", al = q.chk ? checar(q.chk, v) : "";
-    h += '<div class="qc"><span class="lv lv'+q.n+'">'+NIV[q.n]+'</span><div class="qh" style="margin-top:8px"><b>'+(i+1)+'. '+esc(q.q)+'</b>'
+    h += '<div class="qc"><span class="lv lv'+q.n+'">'+NIV[q.n]+'</span>'+avalHtml(q.id)+(q.papel?'<span class="papel" style="margin-bottom:0">'+esc(PAPEIS[q.papel])+'</span>':'')+'<div class="qh" style="margin-top:8px"><b>'+(i+1)+'. '+esc(q.q)+'</b>'
       +'<button class="tipb" style="width:32px;height:32px;font-size:16px" data-tip="'+q.id+'" aria-label="Ver dica">!</button></div>'
       +'<div class="tip" id="tip_'+q.id+'"></div><textarea data-q="'+q.id+'" placeholder="Sem resposta">'+esc(v)+'</textarea>'
       +'<div class="alert'+(al?' on':'')+'" id="al_'+q.id+'">'+esc(al)+'</div><div class="meta" id="mt_'+q.id+'">'+meta(v)+'</div>'+fbHtml(q.id)+'</div>';
   });
+  const nRep = qs.filter(q=>((a.ia||{})[q.id]||{}).replica).length;
+  if(nRep && !ocupado) h += '<div class="rep noprint" style="margin-top:14px"><b class="t">Réplicas</b>'
+    +(a.pago ? 'Responda às réplicas que quiser e peça o retorno da banca. Cada correção paga dá direito a uma rodada de réplicas.'
+      +'<div class="row" style="margin-top:10px"><button class="big b3" id="btnReplicas" style="padding:10px 16px;font-size:15px"'+(repBusy?' disabled':'')+'>'+(repBusy?'A banca está lendo...':'Corrigir minhas réplicas')+'</button></div>'
+      : 'Na correção grátis você vê as réplicas. O retorno sobre elas vem nos planos pagos.')
+    +(repAviso?'<div class="msg'+(repAviso.err?' err':'')+'">'+esc(repAviso.txt)+'</div>':'')+'</div>';
   if(!tem && !ocupado) h += '<div class="msg err noprint" style="margin-top:14px">Você ainda não pediu a correção. <button class="link" id="btnTopo">Ir para o botão Corrigir</button></div>';
   h += focoHtml() + '<div class="row noprint" style="margin-top:14px"><button data-voltar="1">← Voltar às perguntas</button>'
     +(a.plano==="essencial"?'<button class="b3 big" id="btnNovaRod" style="padding:10px 16px;font-size:15px">Nova rodada</button>':'')+'</div>'
     +'<div class="row noprint" style="margin-top:10px"><button class="mini" id="btnDoc">Baixar em Word</button><button class="mini" id="btnTxt">Baixar em texto</button><button class="mini" id="btnPrint">Imprimir ou PDF</button></div></div>';
+  if(!ocupado) h += folhaHtml() + certHtml();
   return h;
 }
+let repBusy = false, repAviso = null;
 function renderSel(){
   $("selArg").innerHTML = Object.values(S.arg).sort((a,b)=>b.updatedAt-a.updatedAt)
     .map(a=>'<option value="'+a.id+'"'+(a.id===S.atual?' selected':'')+'>'+esc(a.titulo)+'</option>').join("");
@@ -1065,10 +1232,10 @@ async function gerar(){
   const argId = a.id;
   try{
     const ref = sorteia(poolEsp(), a.temEst ? 15 : 20).concat(sorteia(poolEst().filter(q=>q.niv.includes(a.nivel)), 10)).map(q=>q.q);
-    const j = await chamaIA({acao:"gerar", codigo:c, fase:a.fase, nivel:a.nivel, titulo:a.titulo, doc:a.doc.texto.slice(0, DOC_MAX), ref});
+    const j = await chamaIA({acao:"gerar", codigo:c, fase:a.fase, nivel:a.nivel, pressao:pressao(), titulo:a.titulo, doc:a.doc.texto.slice(0, DOC_MAX), ref});
     const alvo = S.arg[argId]; if(!alvo) return;
     const lote = Date.now().toString(36);
-    alvo.geradas = j.perguntas.map((p,i)=>({id:"g"+lote+"_"+i, b:p.b, n:p.n, q:p.q, d:p.d}));
+    alvo.geradas = j.perguntas.map((p,i)=>({id:"g"+lote+"_"+i, b:p.b, n:p.n, q:p.q, d:p.d, papel:PAPEIS[p.papel] ? p.papel : ""}));
     alvo.geradas.sort((x,y)=>x.n-y.n);
     if(j.busca) alvo.busca = j.busca;
     alvo.rodada = {ids:alvo.geradas.map(q=>q.id), pos:0, n:((alvo.rodada&&alvo.rodada.n)||0)+1};
@@ -1090,7 +1257,7 @@ async function corrigir(gratis){
   ocupado = true; aviso = {txt:"",err:false}; render();
   const argId = a.id;
   try{
-    const corpo = {acao:"corrigir", fase:a.fase, nivel:a.nivel, titulo:a.titulo,
+    const corpo = {acao:"corrigir", fase:a.fase, nivel:a.nivel, pressao:pressao(), titulo:a.titulo,
       doc: (a.doc && a.doc.texto) ? a.doc.texto.slice(0, gratis ? 4000 : limite()) : fichaTexto(),
       tipo: (a.doc && a.doc.texto) ? "trabalho" : "ficha",
       respostas: envio.map(q=>({id:q.id, q:q.q+(q.rep?" Réplica: "+q.rep:""), r:(a.r[q.id]||"").trim().slice(0,3000)}))};
@@ -1099,16 +1266,69 @@ async function corrigir(gratis){
     const alvo = S.arg[argId]; if(!alvo) return;
     if(!Array.isArray(j.itens)) throw new Error("Resposta inválida do servidor.");
     alvo.ia = alvo.ia || {};
-    j.itens.forEach(x=>{ if(x && envio.some(q=>q.id===x.id)) alvo.ia[x.id] = {forte:String(x.forte||""), falta:String(x.falta||""), diga:String(x.diga||""), comece:String(x.comece||""), resposta:String(x.resposta||""), base:(alvo.r[x.id]||"").trim()}; });
+    j.itens.forEach(x=>{ if(x && envio.some(q=>q.id===x.id)) alvo.ia[x.id] = {forte:String(x.forte||""), falta:String(x.falta||""), diga:String(x.diga||""), comece:String(x.comece||""), resposta:String(x.resposta||""),
+      aval:AVAL[x.aval] ? x.aval : "", replica:String(x.replica||""), base:(alvo.r[x.id]||"").trim()}; });
+    alvo.iaRep = {};
+    if(!gratis) alvo.pago = true;
+    alvo.argumentos = Array.isArray(j.argumentos) ? j.argumentos.map(String).slice(0,3) : [];
     alvo.iaGeral = String(j.geral||""); alvo.riscos = (j.riscos||[]).map(String);
     alvo.pior = j.pior && j.pior.porque ? {id:String(j.pior.id||""), porque:String(j.pior.porque)} : null;
     ocupado = false;
-    aviso = {txt: gratis ? "Correção grátis pronta nas 2 primeiras respostas. Para corrigir todas, use o código."
+    aviso = {txt: gratis ? "Correção grátis pronta nas "+GRATIS_N+" primeiras respostas. Para corrigir todas, use o código."
       : (j.restam > 0 ? "Correção pronta. O seu código ainda vale "+j.restam+" correção. Faça uma nova rodada e use o mesmo código." : "Correção pronta. Veja o resumo e o retorno em cada resposta."), err:false};
     persist(); render();
     if(alvo.plano==="completo" && alvo.busca && !alvo.rel) montaRelatorio(alvo.busca);
   }catch(err){ console.error(err); ocupado = false; aviso = {txt:"A correção falhou. "+(err.message||"Verifique a internet e tente de novo."), err:true}; render(); }
 }
+
+async function corrigirReplicas(){
+  const a = cur(), c = a.plano==="completo" ? a.codigo : a.codigoE;
+  const itens = rodQs().filter(q=>{ const x = (a.ia||{})[q.id]; return x && x.replica && ((a.rr||{})[q.id]||"").trim().length >= MIN; });
+  if(!c){ repAviso = {txt:"Use o seu código na correção antes de pedir o retorno das réplicas.", err:true}; render(); return; }
+  if(!itens.length){ repAviso = {txt:"Responda pelo menos uma réplica, com uma ou duas frases.", err:true}; render(); return; }
+  repBusy = true; repAviso = null; render();
+  const argId = a.id;
+  try{
+    const j = await chamaIA({acao:"replica", codigo:c, fase:a.fase, nivel:a.nivel, pressao:pressao(), titulo:a.titulo,
+      doc:(a.doc && a.doc.texto) ? a.doc.texto.slice(0, limite()) : fichaTexto(), tipo:(a.doc && a.doc.texto) ? "trabalho" : "ficha",
+      itens:itens.map(q=>({id:q.id, q:q.q, r:(a.r[q.id]||"").trim().slice(0,3000), rep:a.ia[q.id].replica, rr:a.rr[q.id].trim().slice(0,3000)}))});
+    const alvo = S.arg[argId]; if(!alvo) return;
+    if(!Array.isArray(j.itens)) throw new Error("Resposta inválida do servidor.");
+    alvo.iaRep = alvo.iaRep || {};
+    j.itens.forEach(x=>{ if(x && itens.some(q=>q.id===x.id)) alvo.iaRep[x.id] = {retorno:String(x.retorno||""), aval:AVAL[x.aval] ? x.aval : "", base:(alvo.rr[x.id]||"").trim()}; });
+    repBusy = false; repAviso = {txt:"Retorno das réplicas pronto. Veja embaixo de cada réplica.", err:false}; persist(); render();
+  }catch(err){ console.error(err); repBusy = false; repAviso = {txt:"Não foi possível corrigir as réplicas. "+(err.message||""), err:true}; render(); }
+}
+async function emitirCert(){
+  const a = cur(), nome = ($("inNome").value||"").trim().replace(/\s+/g," "), c = a.plano==="completo" ? a.codigo : a.codigoE;
+  if(nome.length < 5 || nome.split(" ").length < 2){ certAviso = "Escreva o seu nome completo."; render(); return; }
+  if(!$("ckNome").checked){ certAviso = "Para emitir, marque que aceita guardar o nome para a verificação."; render(); return; }
+  if(!c){ certAviso = "O certificado precisa do código usado na correção."; render(); return; }
+  a.nomeCert = nome; certBusy = true; certAviso = ""; render();
+  const argId = a.id;
+  try{
+    const j = await chamaIA({acao:"certificado", codigo:c, nome});
+    const alvo = S.arg[argId]; if(!alvo) return;
+    alvo.cert = {id:String(j.id), nome:String(j.nome), nivel:String(j.nivel||""), fase:String(j.fase||""), rodadas:+j.rodadas||0, respostas:+j.respostas||0, emitido:String(j.emitido)};
+    certBusy = false; persist(); render();
+  }catch(err){ console.error(err); certBusy = false; certAviso = "Não foi possível emitir. "+(err.message||""); render(); }
+}
+async function telaVerifica(id){
+  $("steps").innerHTML = ""; document.querySelectorAll(".wrap > .card.noprint").forEach(el=>el.style.display="none");
+  const app = $("app");
+  app.innerHTML = '<div class="card"><h2>Verificação de certificado</h2>'+esperaHtml("Consultando o código "+id+"...")+'</div>';
+  try{
+    const j = await chamaIA({acao:"verifica", id});
+    app.innerHTML = '<div class="card cert"><div class="sub">PreBanca · Certificado de preparação</div><div class="msg" style="color:#16a34a;font-weight:700">✓ Certificado válido</div><div class="nm">'+esc(j.nome)+'</div>'
+      +'<p>concluiu '+(+j.rodadas||0)+' rodada'+(+j.rodadas>1?'s':'')+' de treino para '+(j.fase==="defesa"?'defesa final':'qualificação')+', nível '+esc(NOME_NIV[j.nivel]||"não informado")+', com '+(+j.respostas||0)+' respostas corrigidas.</p>'
+      +'<p class="sub">Emitido em '+esc(String(j.emitido).split("-").reverse().join("/"))+' · Código <b>'+esc(id)+'</b></p>'
+      +'<p class="meta">Este certificado registra o treino feito no PreBanca. Não é resultado acadêmico e não garante aprovação.</p>'
+      +'<p><a href="'+esc(location.origin+location.pathname)+'">Conhecer o PreBanca</a></p></div>';
+  }catch(err){
+    app.innerHTML = '<div class="card"><h2>Verificação de certificado</h2><div class="msg err">'+esc(err.message||"Não foi possível consultar.")+'</div><p><a href="'+esc(location.origin+location.pathname)+'">Ir para o PreBanca</a></p></div>';
+  }
+}
+function imprimeSo(classe){ document.body.classList.add(classe); window.print(); setTimeout(()=>document.body.classList.remove(classe), 500); }
 
 /* ============ EXPORTAR ============ */
 function nomeArq(){return (cur().titulo||"prebanca").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-zA-Z0-9]+/g,"_").slice(0,50)}
@@ -1122,7 +1342,9 @@ function montaTxt(){
   if(a.riscos && a.riscos.length) s += "\nOS 3 MAIORES RISCOS\n"+a.riscos.map((x,i)=>(i+1)+". "+x).join("\n")+"\n";
   rodQs().forEach((q,i)=>{ const x = (a.ia||{})[q.id];
     s += "\n"+(i+1)+". "+q.q+" ("+NIV[q.n]+")\n"+((a.r[q.id]||"").trim()||"(sem resposta)")+"\n";
-    if(x){ if(x.resposta) s += "Uma resposta possível: "+x.resposta+"\n"; if(x.forte) s += "O que já está bom: "+x.forte+"\n"; if(x.falta) s += "O que a banca vai cobrar: "+x.falta+"\n"; if(x.diga) s += "Você poderia dizer também: "+x.diga+"\n"; if(x.comece) s += "Para começar: "+x.comece+"\n"; } });
+    if(x){ if(x.resposta) s += "Uma resposta possível: "+x.resposta+"\n"; if(x.forte) s += "O que já está bom: "+x.forte+"\n"; if(x.falta) s += "O que a banca vai cobrar: "+x.falta+"\n"; if(x.diga) s += "Você poderia dizer também: "+x.diga+"\n"; if(x.comece) s += "Para começar: "+x.comece+"\n";
+      if(AVAL[x.aval]) s += "Avaliação: "+AVAL[x.aval][0]+"\n";
+      if(x.replica){ s += "A banca insiste: "+x.replica+"\n"; const rr = ((a.rr||{})[q.id]||"").trim(), y = (a.iaRep||{})[q.id]; if(rr) s += "Sua resposta à réplica: "+rr+"\n"; if(y) s += "Retorno sobre a réplica: "+y.retorno+"\n"; } } });
   return s;
 }
 function montaDoc(){
@@ -1133,7 +1355,9 @@ function montaDoc(){
   rodQs().forEach((q,i)=>{ const x = (a.ia||{})[q.id], r = (a.r[q.id]||"").trim();
     s += '<p class="q">'+(i+1)+'. '+esc(q.q)+' ('+NIV[q.n]+')</p><p>'+(r?esc(r).replace(/\n/g,"<br>"):'<i>(sem resposta)</i>')+'</p>';
     if(x){ if(x.forte) s += '<p class="ok"><b>O que já está bom:</b> '+esc(x.forte)+'</p>'; if(x.falta) s += '<p class="fa"><b>O que a banca vai cobrar:</b> '+esc(x.falta)+'</p>';
-      if(x.resposta) s += '<p class="di"><b>Uma resposta possível:</b> '+esc(x.resposta)+'</p>'; if(x.diga) s += '<p class="di"><b>Você poderia dizer também:</b> '+esc(x.diga)+'</p>'; if(x.comece) s += '<p class="co"><b>Para começar:</b> '+esc(x.comece)+'</p>'; } });
+      if(x.resposta) s += '<p class="di"><b>Uma resposta possível:</b> '+esc(x.resposta)+'</p>'; if(x.diga) s += '<p class="di"><b>Você poderia dizer também:</b> '+esc(x.diga)+'</p>'; if(x.comece) s += '<p class="co"><b>Para começar:</b> '+esc(x.comece)+'</p>';
+      if(AVAL[x.aval]) s += '<p><b>Avaliação:</b> '+AVAL[x.aval][0]+'</p>';
+      if(x.replica){ s += '<p class="fa"><b>A banca insiste:</b> '+esc(x.replica)+'</p>'; const rr = ((a.rr||{})[q.id]||"").trim(), y = (a.iaRep||{})[q.id]; if(rr) s += '<p><b>Sua resposta à réplica:</b> '+esc(rr)+'</p>'; if(y) s += '<p class="di"><b>Retorno sobre a réplica:</b> '+esc(y.retorno)+'</p>'; } } });
   return s+"</body></html>";
 }
 
@@ -1144,7 +1368,9 @@ document.addEventListener("input", e=>{
     const q = qid(t.dataset.q), v = t.value; a.r[q.id] = v;
     if(q.chk){ const al = checar(q.chk, v), el = $("al_"+q.id); el.textContent = al; el.classList.toggle("on", !!al); }
     $("mt_"+q.id).textContent = meta(v); persist();
-  }else if(t.dataset.ficha){ a.ficha[t.dataset.ficha] = t.value; persist(); }
+  }else if(t.dataset.rr){ (a.rr = a.rr || {})[t.dataset.rr] = t.value; persist(); }
+  else if(t.id==="inNome"){ a.nomeCert = t.value; persist(); }
+  else if(t.dataset.ficha){ a.ficha[t.dataset.ficha] = t.value; persist(); }
   else if(t.id==="inTitulo"){ a.titulo = t.value.trim() || "Meu trabalho"; persist(); renderSel(); }
 });
 document.addEventListener("change", e=>{
@@ -1157,11 +1383,14 @@ document.addEventListener("change", e=>{
 document.addEventListener("click", e=>{
   const t = e.target.closest("button, .drop"); if(!t) return;
   const a = cur(), d = t.dataset;
-  if(d.tip){ const el = $("tip_"+d.tip), on = !el.classList.contains("on"); el.innerHTML = on ? tipHtml(qid(d.tip)) : ""; el.classList.toggle("on", on); }
+  if(voz && !d.voz && !d.tip) pararVoz(true);
+  if(d.voz){ if(voz && voz.id===d.voz) pararVoz(); else iniciaVoz(d.voz); }
+  else if(d.tip){ const el = $("tip_"+d.tip), on = !el.classList.contains("on"); el.innerHTML = on ? tipHtml(qid(d.tip)) : ""; el.classList.toggle("on", on); }
   else if(d.plano){ a.plano = d.plano; ir("preparo"); }
   else if(d.ir){ ir(d.ir); }
   else if("foco" in d){ a.foco = d.foco; persist(); render(); }
   else if(d.fase){ a.fase = d.fase; persist(); render(); }
+  else if(d.pressao){ a.pressao = d.pressao; persist(); render(); }
   else if(d.nivel){ a.nivel = d.nivel; aviso = {txt:"",err:false}; persist(); render(); }
   else if(d.voltar){ a.rodada.pos = a.rodada.ids.length-1; ir("responder"); }
   else if(t.id==="drop"){ $("fileDoc").click(); }
@@ -1184,10 +1413,14 @@ document.addEventListener("click", e=>{
   else if(t.id==="btnTopo"){ window.scrollTo({top:0, behavior:"smooth"}); const i = $("inCodigo"); if(i) setTimeout(()=>i.focus(), 400); }
   else if(t.id==="btnNovaRod"){ if(confirm("Começar uma nova rodada de 15 perguntas? As respostas desta rodada continuam salvas.")){ rodadaBanco(); ir("responder"); } }
   else if(t.id==="btnPrint"){ window.print(); }
+  else if(t.id==="btnReplicas"){ corrigirReplicas(); }
+  else if(t.id==="btnFolha"){ imprimeSo("pf"); }
+  else if(t.id==="btnCert"){ emitirCert(); }
+  else if(t.id==="btnCertPrint"){ imprimeSo("pcert"); }
   else if(t.id==="btnTxt"){ baixar(montaTxt(), "text/plain;charset=utf-8", ".txt"); }
   else if(t.id==="btnDoc"){ baixar(montaDoc(), "application/msword", ".doc"); }
 });
-$("selArg").onchange = e=>{ S.atual = e.target.value; migra(cur()); ocupado = false; aviso = {txt:"",err:false}; saveLocal(); renderAll(); };
+$("selArg").onchange = e=>{ pararVoz(true); S.atual = e.target.value; migra(cur()); ocupado = false; aviso = {txt:"",err:false}; saveLocal(); renderAll(); };
 $("btnNova").onclick = ()=>{ const t = prompt("Nome da nova arguição (por exemplo, o título curto do trabalho):"); if(t && t.trim()) nova(t.trim()); };
 $("btnRen").onclick = ()=>{ const t = prompt("Novo nome:", cur().titulo); if(t && t.trim()){ cur().titulo = t.trim(); persist(); renderAll(); } };
 $("btnDel").onclick = ()=>{
@@ -1262,7 +1495,9 @@ $("btnLogin").onclick = ()=>{
 
 
 /* ============ INICIO ============ */
-loadLocal(); renderAll(); setStatus("Salvo só neste aparelho"); initFirebase();
+const CERT_PARAM = new URLSearchParams(location.search).get("cert");
+if(CERT_PARAM && /^[A-Z0-9-]{6,20}$/i.test(CERT_PARAM)){ telaVerifica(CERT_PARAM.toUpperCase()); }
+else{ loadLocal(); renderAll(); setStatus("Salvo só neste aparelho"); initFirebase(); }
 </script>
 </body>
 </html>
