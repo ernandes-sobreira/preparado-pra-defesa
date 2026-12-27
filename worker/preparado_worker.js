@@ -113,9 +113,9 @@ export default {
     if(!ORIGENS.includes(origin)) return new Response(JSON.stringify({erro:"origem nao autorizada"}), {status:403, headers:{"Content-Type":"application/json"}});
     if(req.method === "OPTIONS") return new Response(null, {status:204, headers:cors(origin)});
     if(req.method !== "POST") return json({erro:"metodo nao permitido"}, 405, origin);
-    if(!env.ANTHROPIC_API_KEY) return json({erro:"Servidor sem chave configurada."}, 500, origin);
-
     let b; try{ b = await req.json(); }catch(e){ return json({erro:"Pedido inválido."}, 400, origin); }
+    if(!b || typeof b !== "object" || Array.isArray(b)) return json({erro:"Pedido inválido: envie um objeto JSON."}, 400, origin);
+    if(b.acao !== undefined && !["corrigir","gerar","openalex"].includes(b.acao)) return json({erro:"Ação inválida."}, 400, origin);
     const codigo = txt(b.codigo, 40).trim().toUpperCase();
     const hash = codigo ? await sha(codigo) : "";
     if(b.acao === "openalex"){
@@ -123,6 +123,8 @@ export default {
       try{ return json(await openalex(env, txt(b.busca, 200)), 200, origin); }
       catch(e){ return json({erro:e.message || "Não foi possível consultar o OpenAlex."}, 502, origin); }
     }
+    if(!env.ANTHROPIC_API_KEY) return json({erro:"Servidor sem chave configurada."}, 503, origin);
+    if(!env.LIMITE || typeof env.LIMITE.get !== "function" || typeof env.LIMITE.put !== "function") return json({erro:"Serviço temporariamente indisponível: controle de uso não configurado."}, 503, origin);
     const acao = b.acao === "gerar" ? "gerar" : "corrigir";
     const plano = !codigo ? "gratis" : COD_C.has(hash) ? "completo" : COD_E.has(hash) ? "essencial" : "";
     if(!plano) return json({erro:"Código inválido. Confira se digitou igual ao que recebeu."}, 403, origin);
@@ -153,6 +155,8 @@ export default {
 
       let rs = Array.isArray(b.respostas) ? b.respostas.filter(x=>x && typeof x.id==="string" && typeof x.q==="string" && typeof x.r==="string") : [];
       rs = rs.slice(0, plano === "gratis" ? 2 : ITENS_MAX);
+      const idsEsperados = new Set(rs.map(x=>x.id.slice(0,12)));
+      if(idsEsperados.size !== rs.length || rs.some(x=>!x.id.trim() || !x.q.trim())) return json({erro:"Perguntas inválidas ou repetidas."}, 400, origin);
       if(rs.length < (plano === "gratis" ? 2 : 3)) return json({erro: plano === "gratis" ? "Escreva pelo menos 2 respostas." : "A correção precisa de pelo menos 3 respostas."}, 400, origin);
       const doc = txt(b.doc, plano === "gratis" ? CTX_MAX : plano === "essencial" ? DOC_E : DOC_MAX);
       if(plano === "completo" && doc.length < 2000) return json({erro:"Envie o trabalho completo para esta correção."}, 400, origin);
@@ -169,9 +173,11 @@ export default {
       const usuario = "MOMENTO: "+FASE(fase)+"\nNÍVEL: "+nivel+"\nTÍTULO: "+txt(b.titulo,200)+material+"\n\n<respostas>\n"
         + rs.map(x=>"["+x.id.slice(0,12)+"] PERGUNTA: "+x.q.slice(0,500)+"\nRESPOSTA: "+(x.r.slice(0,RESP_MAX) || "(em branco)")).join("\n\n")+"\n</respostas>";
       const {out, uso, modelo} = await claude(env, CORRIGE, usuario);
-      if(!Array.isArray(out.itens)) throw new Error("A IA devolveu uma resposta fora do formato. Tente de novo.");
+      const itens = Array.isArray(out.itens) ? out.itens.filter(x=>x && typeof x.id==="string" && idsEsperados.has(x.id)) : [];
+      const idsRecebidos = new Set(itens.map(x=>x.id));
+      if(itens.length !== rs.length || idsRecebidos.size !== idsEsperados.size) throw new Error("A IA devolveu uma correção incompleta. Tente de novo; o código não foi consumido.");
       if(codigo && env.LIMITE) await env.LIMITE.put("cod:"+hash, String(usados+1));
-      return json({plano, restam: codigo && env.LIMITE ? USOS[plano]-usados-1 : null, itens:out.itens, geral:out.geral||"", riscos:Array.isArray(out.riscos)?out.riscos.slice(0,3):[], pior:out.pior||null, uso, modelo}, 200, origin);
+      return json({plano, restam: codigo && env.LIMITE ? USOS[plano]-usados-1 : null, itens, geral:out.geral||"", riscos:Array.isArray(out.riscos)?out.riscos.slice(0,3):[], pior:out.pior||null, uso, modelo}, 200, origin);
     }catch(e){
       return json({erro:e.message || "Não foi possível falar com a IA."}, 502, origin);
     }
