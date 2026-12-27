@@ -549,6 +549,8 @@ const ETAPAS = [["plano","Plano"],["preparo","Preparar"],["responder","Responder
 
 /* ============ ESTADO ============ */
 const KEY = "preparado_defesa_v1";
+let activeKey = KEY; // Rascunho sem login separado de cada conta Google.
+let authEpoch = 0;
 let S = {arg:{}, atual:null, del:[]};
 let user = null, db = null, auth = null, tCloud = null, ocupado = false, aviso = {txt:"", err:false};
 
@@ -557,7 +559,8 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","
 function $(id){return document.getElementById(id)}
 function cur(){return S.arg[S.atual]}
 function loadLocal(){
-  try{const r = JSON.parse(localStorage.getItem(KEY)||"null"); if(r && r.arg) S = Object.assign({arg:{},atual:null,del:[]}, r);}catch(e){console.error(e)}
+  S = {arg:{}, atual:null, del:[]};
+  try{const r = JSON.parse(localStorage.getItem(activeKey)||"null"); if(r && r.arg) S = Object.assign({arg:{},atual:null,del:[]}, r);}catch(e){console.error(e)}
   Object.values(S.arg).forEach(migra);
   if(!S.atual || !S.arg[S.atual]){const ids = Object.keys(S.arg); if(ids.length) S.atual = ids[0]; else nova("Meu trabalho", true);}
 }
@@ -568,7 +571,7 @@ function migra(a){
   if(!a.etapa) a.etapa = "plano";
 }
 function saveLocal(){
-  try{localStorage.setItem(KEY, JSON.stringify(S)); return true}
+  try{localStorage.setItem(activeKey, JSON.stringify(S)); return true}
   catch(e){console.error(e); setStatus("Não foi possível salvar neste dispositivo"); return false}
 }
 function nova(titulo, silent){
@@ -584,16 +587,17 @@ function persist(){
   if(!user){ if(ok) setStatus("Salvo só neste aparelho"); return; }
   setStatus("Salvando...");
   clearTimeout(tCloud);
-  const id = S.atual;
-  tCloud = setTimeout(()=>pushCloud(id), 1200);
+  const id = S.atual, uid = user.uid, epoch = authEpoch;
+  tCloud = setTimeout(()=>{ if(user && user.uid===uid && authEpoch===epoch) pushCloud(id); }, 1200);
 }
 /* o texto do trabalho nunca vai para a nuvem, fica so neste aparelho */
 function semTexto(a){ const c = Object.assign({}, a); if(c.doc) c.doc = {nome:c.doc.nome, chars:(c.doc.texto||"").length}; return c; }
 function pushCloud(id){
   if(!user || !db || !S.arg[id]) return;
+  const epoch = authEpoch;
   db.collection("pb_users").doc(user.uid).collection("arguicoes").doc(id).set(semTexto(S.arg[id]))
-    .then(()=>setStatus("Salvo na sua conta"))
-    .catch(e=>{console.error(e); setStatus("Erro ao salvar na conta. Seus textos continuam neste dispositivo.")});
+    .then(()=>{if(epoch===authEpoch) setStatus("Salvo na sua conta")})
+    .catch(e=>{console.error(e); if(epoch===authEpoch) setStatus("Erro ao salvar na conta. Seus textos continuam neste dispositivo.")});
 }
 function topo(){ window.scrollTo({top:0,behavior:"smooth"}); }
 function ir(etapa){ cur().etapa = etapa; aviso = {txt:"",err:false}; persist(); render(); topo(); }
@@ -884,15 +888,17 @@ function prepDoc(nome, t){
   return {nome, texto:t.slice(0,DOC_MAX), cortado:t.length>DOC_MAX, semRef, refs};
 }
 $("fileDoc").onchange = async e=>{
-  const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+  const f = e.target.files[0], epoch=authEpoch, argId=cur().id; e.target.value = ""; if(!f) return;
   aviso = {txt:"Lendo o arquivo...", err:false}; render();
   try{
     const t = (await lerArquivo(f)).replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
+    if(epoch!==authEpoch || cur().id!==argId) return;
     if(t.length < (cur().plano==="completo"?2000:500)){ aviso = {txt:"Não encontrei texto suficiente no arquivo. PDF escaneado como imagem não pode ser lido. Envie o Word ou um PDF com texto.", err:true}; render(); return; }
     const a = cur(); a.doc = prepDoc(f.name, t); a.formato = {secoes:estrutura(t)};
     if(f.name.toLowerCase().endsWith(".docx")){ try{ a.formato.word = await checaDocx(await f.arrayBuffer()); }catch(e2){ console.error(e2); } }
+    if(epoch!==authEpoch || cur().id!==argId) return;
     aviso = {txt:"",err:false}; persist(); render();
-  }catch(err){ console.error(err); aviso = {txt:"Não foi possível ler o arquivo. "+(err.message||""), err:true}; render(); }
+  }catch(err){ if(epoch!==authEpoch || cur().id!==argId) return; console.error(err); aviso = {txt:"Não foi possível ler o arquivo. "+(err.message||""), err:true}; render(); }
 };
 
 /* ============ RELATORIO DA BANCA (OpenAlex) ============ */
@@ -921,13 +927,13 @@ async function montaRelatorio(busca){
   const a = cur(), q = (busca||"").trim();
   if(q.length < 3){ aviso = {txt:"Escreva algumas palavras-chave do tema, de preferência em inglês.", err:true}; render(); return; }
   a.busca = q; relBusy = true; aviso = {txt:"",err:false}; render();
-  const ano = new Date().getFullYear(), s = encodeURIComponent(q), argId = a.id;
+  const ano = new Date().getFullYear(), s = encodeURIComponent(q), argId = a.id, epoch=authEpoch;
   try{
     let res;
     try{ res = await chamaIA({acao:"openalex", busca:q, codigo:a.codigo||""}); }
-    catch(e){ console.warn("OpenAlex pelo servidor falhou, tentando direto:", e.message); res = await oaDireto(q); }
+    catch(e){ if(e.status!==502 || epoch!==authEpoch) throw e; console.warn("OpenAlex pelo servidor falhou, tentando direto:", e.message); res = await oaDireto(q); }
     const {w, t, j, busca:usada} = res;
-    const alvo = S.arg[argId]; if(!alvo) return;
+    const alvo = S.arg[argId]; if(!alvo || epoch!==authEpoch) return;
     alvo.rel = {busca:usada||q, data:new Date().toISOString().slice(0,10),
       artigos:(w.results||[]).map(x=>({titulo:x.title||"", ano:x.publication_year, cit:x.cited_by_count, doi:(x.doi||"").replace("https://doi.org/",""), id:x.id,
         revista:(x.primary_location && x.primary_location.source) ? x.primary_location.source.display_name : "",
@@ -936,7 +942,7 @@ async function montaRelatorio(busca){
       revistas:(j.group_by||[]).slice(0,8).map(g=>({nome:g.key_display_name, n:g.count, url:g.key}))};
     alvo.rel.artigos.forEach(x=>{ x.ref = nasRefs(x); });
     relBusy = false; persist(); render();
-  }catch(err){ console.error(err); relBusy = false; aviso = {txt:"Não foi possível consultar o OpenAlex. "+(err.message||"Verifique a internet."), err:true}; render(); }
+  }catch(err){ if(epoch!==authEpoch) return; console.error(err); relBusy = false; aviso = {txt:"Não foi possível consultar o OpenAlex. "+(err.message||"Verifique a internet."), err:true}; render(); }
 }
 function tendencia(anos){
   const ano = new Date().getFullYear(), soma = (a,b)=>anos.filter(g=>g.ano>=a && g.ano<=b).reduce((x,g)=>x+g.n,0);
@@ -1052,7 +1058,7 @@ function formatoHtml(){
 async function chamaIA(corpo){
   const resp = await fetch(WORKER_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo)});
   const j = await resp.json().catch(()=>null);
-  if(!resp.ok || !j) throw new Error((j && j.erro) || "Resposta inválida do servidor.");
+  if(!resp.ok || !j){ const err=new Error((j && j.erro) || "Resposta inválida do servidor."); err.status=resp.status; throw err; }
   return j;
 }
 const CODRE = /^P[BC]-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
@@ -1062,18 +1068,18 @@ async function gerar(){
   if(!(a.doc && a.doc.texto)){ aviso = {txt:"Envie o trabalho primeiro.", err:true}; render(); return; }
   if(!/^PC-/.test(c) || !CODRE.test(c)){ aviso = {txt:"Digite o código do plano Completo, no formato PC-XXXX-XXXX-XXXX.", err:true}; render(); return; }
   a.codigo = c; ocupado = true; persist(); render();
-  const argId = a.id;
+  const argId = a.id, epoch=authEpoch;
   try{
     const ref = sorteia(poolEsp(), a.temEst ? 15 : 20).concat(sorteia(poolEst().filter(q=>q.niv.includes(a.nivel)), 10)).map(q=>q.q);
     const j = await chamaIA({acao:"gerar", codigo:c, fase:a.fase, nivel:a.nivel, titulo:a.titulo, doc:a.doc.texto.slice(0, DOC_MAX), ref});
-    const alvo = S.arg[argId]; if(!alvo) return;
+    const alvo = S.arg[argId]; if(!alvo || epoch!==authEpoch) return;
     const lote = Date.now().toString(36);
     alvo.geradas = j.perguntas.map((p,i)=>({id:"g"+lote+"_"+i, b:p.b, n:p.n, q:p.q, d:p.d}));
     alvo.geradas.sort((x,y)=>x.n-y.n);
     if(j.busca) alvo.busca = j.busca;
     alvo.rodada = {ids:alvo.geradas.map(q=>q.id), pos:0, n:((alvo.rodada&&alvo.rodada.n)||0)+1};
     S.atual = argId; limpaIA(); ocupado = false; ir("responder");
-  }catch(err){ console.error(err); ocupado = false; aviso = {txt:"Não foi possível gerar as perguntas. "+(err.message||""), err:true}; render(); }
+  }catch(err){ if(epoch!==authEpoch) return; console.error(err); ocupado = false; aviso = {txt:"Não foi possível gerar as perguntas. "+(err.message||""), err:true}; render(); }
 }
 async function corrigir(gratis){
   const a = cur(), qs = rodQs();
@@ -1088,7 +1094,7 @@ async function corrigir(gratis){
   /* quem nao sabe responder tambem recebe a correcao, com uma resposta possivel */
   const envio = gratis ? qs.slice(0,GRATIS_N) : qs;
   ocupado = true; aviso = {txt:"",err:false}; render();
-  const argId = a.id;
+  const argId = a.id, epoch=authEpoch;
   try{
     const corpo = {acao:"corrigir", fase:a.fase, nivel:a.nivel, titulo:a.titulo,
       doc: (a.doc && a.doc.texto) ? a.doc.texto.slice(0, gratis ? 4000 : limite()) : fichaTexto(),
@@ -1096,7 +1102,7 @@ async function corrigir(gratis){
       respostas: envio.map(q=>({id:q.id, q:q.q+(q.rep?" Réplica: "+q.rep:""), r:(a.r[q.id]||"").trim().slice(0,3000)}))};
     if(c) corpo.codigo = c;
     const j = await chamaIA(corpo);
-    const alvo = S.arg[argId]; if(!alvo) return;
+    const alvo = S.arg[argId]; if(!alvo || epoch!==authEpoch) return;
     if(!Array.isArray(j.itens)) throw new Error("Resposta inválida do servidor.");
     alvo.ia = alvo.ia || {};
     j.itens.forEach(x=>{ if(x && envio.some(q=>q.id===x.id)) alvo.ia[x.id] = {forte:String(x.forte||""), falta:String(x.falta||""), diga:String(x.diga||""), comece:String(x.comece||""), resposta:String(x.resposta||""), base:(alvo.r[x.id]||"").trim()}; });
@@ -1107,7 +1113,7 @@ async function corrigir(gratis){
       : (j.restam > 0 ? "Correção pronta. O seu código ainda vale "+j.restam+" correção. Faça uma nova rodada e use o mesmo código." : "Correção pronta. Veja o resumo e o retorno em cada resposta."), err:false};
     persist(); render();
     if(alvo.plano==="completo" && alvo.busca && !alvo.rel) montaRelatorio(alvo.busca);
-  }catch(err){ console.error(err); ocupado = false; aviso = {txt:"A correção falhou. "+(err.message||"Verifique a internet e tente de novo."), err:true}; render(); }
+  }catch(err){ if(epoch!==authEpoch) return; console.error(err); ocupado = false; aviso = {txt:"A correção falhou. "+(err.message||"Verifique a internet e tente de novo."), err:true}; render(); }
 }
 
 /* ============ EXPORTAR ============ */
@@ -1226,37 +1232,53 @@ async function initFirebase(){
     firebase.initializeApp(firebaseConfig);
     auth = firebase.auth(); db = firebase.firestore();
     auth.onAuthStateChanged(async u=>{
-      user = u; renderNotice();
-      if(u){ setStatus("Carregando da sua conta..."); await syncCloud(); }
-      else setStatus("Salvo só neste aparelho");
+      const epoch = ++authEpoch, wasAnonymous = !user;
+      clearTimeout(tCloud); saveLocal();
+      const anon = wasAnonymous ? S : null;
+      user = u; activeKey = u ? KEY+":uid:"+u.uid : KEY;
+      loadLocal(); aviso = {txt:"",err:false}; ocupado = false; relBusy=false; renderAll();
+      if(u){
+        // Never silently associate legacy/local work with another Google account.
+        const importaveis = anon ? Object.values(anon.arg).filter(a=>a.plano || Object.values(a.r||{}).some(v=>(v||"").trim()) || a.doc) : [];
+        const decisionKey=KEY+":import-decision:"+u.uid;
+        const fingerprint=importaveis.map(a=>a.id+":"+a.updatedAt).sort().join("|");
+        let previous=""; try{previous=localStorage.getItem(decisionKey)||""}catch(e){}
+        if(importaveis.length && fingerprint!==previous){
+          const yes=confirm("Você tem "+importaveis.length+" trabalho(s) sem login neste aparelho. Quer copiar para esta conta Google? Os originais locais serão mantidos.");
+          if(yes){ importaveis.forEach(a=>{ const id=uid(); S.arg[id]=Object.assign({},a,{id,updatedAt:Date.now()}); }); saveLocal(); renderAll(); }
+          try{localStorage.setItem(decisionKey,fingerprint)}catch(e){}
+        }
+        setStatus("Carregando da sua conta..."); await syncCloud(epoch);
+      } else setStatus("Salvo só neste aparelho");
     });
   }catch(e){ console.error(e); setStatus("Não foi possível conectar ao login. Verifique a internet."); }
 }
 function colRef(){return db.collection("pb_users").doc(user.uid).collection("arguicoes")}
 async function flushDel(){
   if(!user || !db || !S.del.length) return;
-  const ids = S.del.slice();
-  try{ await Promise.all(ids.map(id=>colRef().doc(id).delete())); S.del = S.del.filter(x=>!ids.includes(x)); saveLocal(); }
+  const ids = S.del.slice(), epoch=authEpoch, col=colRef();
+  try{ await Promise.all(ids.map(id=>col.doc(id).delete())); if(epoch!==authEpoch) return; S.del = S.del.filter(x=>!ids.includes(x)); saveLocal(); }
   catch(e){ console.error(e); }
 }
-async function syncCloud(){
+async function syncCloud(epoch=authEpoch){
   try{
-    await flushDel();
-    const snap = await colRef().get(), remotos = {};
+    if(!user || !db || epoch!==authEpoch) return;
+    const col=colRef(); await flushDel(); if(epoch!==authEpoch) return;
+    const snap = await col.get(), remotos = {}; if(epoch!==authEpoch) return;
     snap.forEach(d=>{remotos[d.id] = d.data()});
     Object.values(remotos).forEach(r=>{ const l = S.arg[r.id]; if(!l || (r.updatedAt||0) > (l.updatedAt||0)){ if(l && l.doc && l.doc.texto) r.doc = l.doc; else if(r.doc && !r.doc.texto) delete r.doc; S.arg[r.id] = r; } });
-    const vazia = a=>!Object.values(a.r||{}).some(v=>(v||"").trim());
+    const vazia = a=>!a.plano && !a.doc && !Object.values(a.ficha||{}).some(v=>(v||"").trim()) && !Object.values(a.r||{}).some(v=>(v||"").trim());
     const subir = Object.values(S.arg).filter(l=>{ const r = remotos[l.id]; return (!r && !vazia(l)) || (r && (l.updatedAt||0) > (r.updatedAt||0)); });
-    await Promise.all(subir.map(l=>colRef().doc(l.id).set(semTexto(l))));
+    await Promise.all(subir.map(l=>col.doc(l.id).set(semTexto(l)))); if(epoch!==authEpoch) return;
     /* descarta rascunho vazio criado antes do login, se a conta ja tem arguicoes */
     Object.values(S.arg).forEach(l=>{ if(!remotos[l.id] && vazia(l) && Object.keys(S.arg).length > 1) delete S.arg[l.id]; });
     if(!cur()) S.atual = Object.values(S.arg).sort((a,b)=>b.updatedAt-a.updatedAt)[0].id;
     Object.values(S.arg).forEach(migra); saveLocal(); renderAll(); setStatus("Salvo na sua conta");
-  }catch(e){ console.error(e); setStatus("Erro ao carregar da conta. Mostrando o que está neste dispositivo."); }
+  }catch(e){ console.error(e); if(epoch===authEpoch) setStatus("Erro ao carregar da conta. Mostrando o que está neste dispositivo."); }
 }
 $("btnLogin").onclick = ()=>{
   if(!auth){ alert(firebaseConfig.apiKey ? "O login ainda está carregando ou falhou. Verifique a internet e recarregue a página." : "O login com Google ainda não foi configurado neste arquivo."); return; }
-  if(user){ auth.signOut(); return; }
+  if(user){ const id=S.atual; clearTimeout(tCloud); pushCloud(id); auth.signOut(); return; }
   auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{ console.error(e); setStatus("Login não concluído"); });
 };
 
